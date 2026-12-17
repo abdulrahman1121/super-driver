@@ -2,7 +2,7 @@
 
 Status labels: **built**, **planned**, **pending decision**. Planned parts are dashed and grey. See [README.md](README.md) for how to update this file.
 
-Last checked against the repo: 2026-11-15.
+Last checked against the repo: 2026-12-17.
 
 ## 1. System overview
 
@@ -22,9 +22,11 @@ flowchart LR
   Vercel["Vercel hosting"]:::planned
   HSB["Hosted Supabase project"]:::planned
   Auth["Anonymous sign-in<br/>+ progress table"]:::planned
-  Reviewer["AI reviewer<br/>(script or Edge Function)"]:::planned
-  Guide["WA Driver Guide text"]:::planned
-  AI["AI model API"]:::planned
+  Claude["Claude Code<br/>(the model)"]:::built
+  MCP["MCP server mcp-server/<br/>review tools"]:::built
+  Files["supabase/content/*.sql<br/>lesson files (drafts)"]:::built
+  GuideFile["guide.json<br/>downloaded, gitignored"]:::built
+  Reviews["mcp-server/reviews/*.json<br/>verdicts + verified quotes"]:::built
   Edge["Edge Function<br/>problem reports"]:::planned
   Mail["Email service"]:::planned
   GH["GitHub Issues"]:::planned
@@ -40,15 +42,18 @@ flowchart LR
   HSB -.->|"will replace the local database"| SB
   Browser -.-> Auth
   Auth -.->|"replaces localStorage as source of truth"| SB
-  Reviewer -.->|"reads drafts, writes reviews"| SB
-  Reviewer -.-> Guide
-  Reviewer -.-> AI
+  Claude -->|"calls tools over stdio"| MCP
+  MCP -->|"reads"| Files
+  MCP -->|"reads, verifies quotes"| GuideFile
+  MCP -->|"writes"| Reviews
+  Dev -->|"npm run mcp:fetch-guide"| GuideFile
+  Reviews -.->|"later: content_reviews table"| SB
   SB -.->|"webhook on new report"| Edge
   Edge -.-> Mail
   Edge -.-> GH
 ```
 
-**Reading it:** the learning slice is built and runs locally. Lesson pages are rendered on the server from published rows in Supabase. The browser asks the database to grade each answer, and progress is kept only in this browser's localStorage, which is a temporary shortcut (see section 9). Hosting, sign-in with saved progress, the AI reviewer and problem reports are still planned. Every dashed line is a decision that is made but not built.
+**Reading it:** the learning slice is built and runs locally. Lesson pages are rendered on the server from published rows in Supabase. The browser asks the database to grade each answer, and progress is kept only in this browser's localStorage, which is a temporary shortcut (see section 9). Hosting, sign-in with saved progress and problem reports are still planned. The AI review of lesson content is built as an MCP server that reads the lesson files and the downloaded guide and saves verdicts to local files (section 10); it does not touch the database yet. Every dashed line is a decision that is made but not built.
 
 ## 2. Guest sign-in and saving progress (planned)
 
@@ -97,7 +102,7 @@ stateDiagram-v2
   published --> draft: any edit changes the content hash
 ```
 
-**Built vs planned (2026-11-08, publish step updated 2026-11-14):** the `status` column, the published-only read policy, and a human publish step are built. `supabase/publish.sql` publishes only the lessons named in its list, so unchecked drafts stay hidden; it refuses an empty list, an unknown lesson ID, or a question in a named lesson that does not have exactly one correct choice. Lesson content is one SQL file per lesson in `supabase/content/` (13 files, loaded by `db:reset`). The AI reviewer, the content hash, and the citation check are **not built** in the repo: lessons 5 to 13 were drafted and fact-checked by AI agents against the guide text in one session (2026-11-13), with their cited quotes checked by a script that is not in the repo, and a person still checks them before publishing.
+**Built vs planned (2026-11-08, publish step updated 2026-11-14, review step updated 2026-12-17):** the `status` column, the published-only read policy, and a human publish step are built. `supabase/publish.sql` publishes only the lessons named in its list, so unchecked drafts stay hidden; it refuses an empty list, an unknown lesson ID, or a question in a named lesson that does not have exactly one correct choice. Lesson content is one SQL file per lesson in `supabase/content/` (13 files, loaded by `db:reset`). **Built since 2026-12-17:** the review step as MCP tools (section 10): content hash per section and question, quote verification against the downloaded guide, and saved verdicts. **Still not built:** the `ai_reviewed` status transition (verdicts live in `mcp-server/reviews/*.json`, not in the database, and a person still decides), the `content_reviews` table, and the hash-triggered return to `draft`. Lessons 5 to 13 were additionally fact-checked by AI agents on 2026-11-13 before this server existed.
 
 **What it enforces:** the read policy only exposes `published` rows, so learners cannot see unreviewed content. The reviewer only runs when a row's content hash differs from the last reviewed hash, so unchanged content is never reviewed or paid for twice.
 
@@ -352,3 +357,41 @@ sequenceDiagram
 - Repeat clicks while a check is running are ignored, and the guard is released in `finally`, so Retry still works after a failure (checked: a Retry while offline sends a new request and recovers when the network returns).
 - Hosted lessons 1 to 4 still store the correct answer first. Only the browser shuffle hides it, so the stored order is not a protection (debt #16 in `CLAUDE.md`).
 - Not verified: behavior on a hosted Supabase project, and on phones or other browsers.
+
+## 10. AI review of lesson content through the MCP server (built, 2026-12-17)
+
+Claude Code is the model; the MCP server (`mcp-server/`) is plain code that gives it tools. The model judges, the code verifies. Nothing here reads or writes the database, and nothing here publishes.
+
+```mermaid
+sequenceDiagram
+  participant P as Person
+  participant M as Claude (model)
+  participant S as MCP server (code)
+  participant F as Lesson files + guide.json
+  participant R as reviews/lessonId.json
+
+  P->>M: review lesson wa-hazards
+  M->>S: list_review_queue
+  S->>F: read lesson files, load guide
+  S->>R: read earlier reviews
+  S-->>M: items never reviewed or changed (hash differs)
+  M->>S: get_review_packet(item)
+  S-->>M: item, cited guide text, content hash
+  Note over M: judges item against the guide, picks exact quotes
+  M->>S: submit_review(verdict, quotes, hash)
+  S->>S: schema check, hash still current, every quote found in its guide section
+  alt any check fails
+    S-->>M: error with reasons, nothing saved
+  else all pass
+    S->>R: write temp file, rename into place
+    S-->>M: saved
+  end
+  M-->>P: report: inaccurate and unverifiable items with fixes
+  Note over P: a person checks flagged items, edits files, runs publish.sql
+```
+
+**What it shows:** the model never writes anywhere directly. The only write is `submit_review`, and the server accepts it only after proving each quote exists in the guide section the model named. The server hashes each section and question (text, answer flags, explanations; not positions), so unchanged content is skipped and an edit sends just that item back to the queue. Each review also stores the hash of the guide it was checked against, so a new guide download re-queues everything.
+
+**How it fails:** a fabricated quote, a malformed verdict, or a verdict about text that changed in the meantime is rejected and nothing is saved. A missing, corrupt or wrongly shaped guide or review file is reported with the fix, and a corrupt review file is never overwritten. A broken lesson file is reported with its line while the other files still load. A repeated submit replaces the earlier review. See `mcp-server/README.md` for the full table, and `mcp-server/test/` for the tests that trigger each case.
+
+**Where the guide text comes from:** `npm run mcp:fetch-guide` downloads the text-only guide from dol.wa.gov into `mcp-server/guide/guide.json` (gitignored, 71 sections, numbered 1.0 to 5.10; the guide has no page numbers, so a section number is the citation).
