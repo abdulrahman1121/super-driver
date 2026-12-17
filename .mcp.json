@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "superdriver-content": {
+      "command": "node",
+      "args": ["mcp-server/src/index.ts"]
+    }
+  }
+}

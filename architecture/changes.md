@@ -2,6 +2,16 @@
 
 Newest first. Each entry says what changed, why, and where the decision is recorded.
 
+## 2026-12-17: MCP server for AI review of lesson content (built)
+
+- New `mcp-server/` (TypeScript, zod, runs on Node 24 without a build step): tools that let Claude Code review each section and question against the official Driver Guide. The server verifies every quote the model gives against the guide, hashes content so unchanged items are never re-reviewed, and saves verdicts to `mcp-server/reviews/*.json`. It reads the lesson files directly and never touches the database or publishes.
+- Why: this is the write-time review step planned since 2026-11-03, built as tools instead of a script so the model's part (judging, choosing quotes) and the code's part (checking, storing, skipping) are separate and testable. Also the project's TCSS 490 Artifact 3.
+- Settles two open decisions: the guide text lives in a downloaded, gitignored `guide.json` (not committed), and the reviewer runs locally through Claude Code (not an Edge Function). Citations are section numbers, because the text-only guide has no page numbers.
+- Found by running it: nothing wrong in the 13 lessons. Every cited guide section exists (an early version of the guide parser missed 3 sections, and the validator exposed that).
+- Not changed: the database, RLS, grants, the app, `publish.sql`. The `ai_reviewed` status, the `content_reviews` table and the hash-triggered return to `draft` are still planned (section 3 of `data-flow.md`).
+- Verified: 40 tests (parser, guide, validation, hashes, end-to-end over stdio, the download script against a local server that fails on demand); a deliberately broken quote check was caught by 4 tests. Not verified: a run with a real model in Claude Code.
+- Decisions log: see the 2026-12-17 rows in `CLAUDE.md`. Diagrams: sections 1, 3 and 10 of `data-flow.md`.
+
 ## 2026-11-15: Every lesson in its own file, `seed.sql` removed (built)
 
 - Lessons 1 to 4 moved out of `supabase/seed.sql` into `supabase/content/` (one file per lesson, named after the lesson ID), `seed.sql` was deleted, and `[db.seed] sql_paths` in `supabase/config.toml` now loads only `./content/*.sql`. A content fingerprint query (`supabase/tools/content-fingerprint.sql`) was added to prove that moves like this change no data.
