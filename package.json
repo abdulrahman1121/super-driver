@@ -17,7 +17,11 @@
     "db:status": "supabase status",
     "db:reset": "supabase db reset",
     "db:test": "supabase test db",
-    "db:types": "supabase gen types typescript --local > src/lib/database.types.ts"
+    "db:types": "supabase gen types typescript --local > src/lib/database.types.ts",
+    "mcp:ci": "npm --prefix mcp-server ci",
+    "mcp:fetch-guide": "npm --prefix mcp-server run fetch-guide",
+    "mcp:typecheck": "npm --prefix mcp-server run typecheck",
+    "mcp:test": "npm --prefix mcp-server test"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.0",

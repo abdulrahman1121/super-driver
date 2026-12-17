@@ -42,3 +42,6 @@ next-env.d.ts
 
 # Source material (download fresh from dol.wa.gov; don't commit large PDFs)
 *.pdf
+
+# MCP server: the Driver Guide text is downloaded fresh (npm run mcp:fetch-guide), never committed
+mcp-server/guide/
